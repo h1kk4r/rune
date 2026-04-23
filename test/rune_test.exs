@@ -134,6 +134,40 @@ defmodule RuneTest do
     assert context.runtime == "💧 1.19.5"
   end
 
+  test "stale cache does not keep dirty git marker when daemon is not running" do
+    _ = Rune.Daemon.stop()
+
+    base = System.tmp_dir!()
+    dir = Path.join(base, "rune-clean-git-#{System.unique_integer([:positive])}")
+    File.mkdir_p!(dir)
+    System.cmd("git", ["init"], cd: dir)
+    System.cmd("git", ["config", "user.email", "rune@example.com"], cd: dir)
+    System.cmd("git", ["config", "user.name", "Rune Test"], cd: dir)
+    File.write!(Path.join(dir, "README.md"), "demo")
+    System.cmd("git", ["add", "README.md"], cd: dir)
+    System.cmd("git", ["commit", "-m", "init"], cd: dir)
+
+    cache_path = Rune.Prompt.Cache.cache_path()
+    File.mkdir_p!(Path.dirname(cache_path))
+
+    stale_cache = %{
+      version: 1,
+      snapshots: %{
+        dir => %{
+          git: %{branch: "main", dirty?: true, ahead: 0, behind: 0},
+          collected_at_ms: System.system_time(:millisecond) - 20_000
+        }
+      }
+    }
+
+    File.write!(cache_path, :erlang.term_to_binary(stale_cache))
+
+    context = Rune.Prompt.Context.capture_from_state(%{"cwd" => dir, "status" => 0, "duration_ms" => 0})
+
+    assert context.git.branch in ["main", "master"]
+    assert context.git.dirty == ""
+  end
+
   test "style supports default terminal colors in addition to hex" do
     assert Rune.Style.paint("x", :red, :plain) == "x"
     assert Rune.Style.paint("x", :red, :ansi) == "\e[31mx\e[0m"

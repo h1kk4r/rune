@@ -57,8 +57,14 @@ defmodule Rune.Prompt.Context do
         snapshot
 
       {:stale, snapshot} ->
-        enqueue_refresh(cwd)
-        snapshot
+        case Daemon.status() do
+          :running ->
+            enqueue_refresh(cwd)
+            snapshot
+
+          _ ->
+            collect_initial_shared(cwd)
+        end
 
       :miss ->
         collect_initial_shared(cwd)
